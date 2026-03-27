@@ -1,0 +1,113 @@
+{
+  "name": "Demo 3 - Content Repurposer",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "id": "c1b2c3d4-0001-0001-0001-000000000001",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "mY2qSqWqypJFjct0",
+          "name": "Telegram Bot - Content Repurposer"
+        }
+      },
+      "webhookId": "tg-content-repurposer-demo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = $('Telegram Trigger').item.json.message.text;\nconst chatId = $('Telegram Trigger').item.json.message.chat.id;\n\nconst systemPrompt = 'You are an expert social media content writer. Given a piece of text or idea, repurpose it into 3 platform-specific posts. Return ONLY a valid JSON object with these exact keys: linkedin (professional post, 150-200 words, includes relevant hashtags), twitter (punchy post max 280 chars, 2-3 hashtags), telegram (casual conversational post, 100-150 words, no hashtags). No extra text outside the JSON.';\n\nconst payload = {\n  model: 'llama-3.3-70b-versatile',\n  messages: [\n    { role: 'system', content: systemPrompt },\n    { role: 'user', content: message }\n  ],\n  temperature: 0.8,\n  max_tokens: 1000\n};\n\nreturn [{ json: { body: JSON.stringify(payload), chat_id: chatId } }];"
+      },
+      "id": "c1b2c3d4-0001-0002-0001-000000000005",
+      "name": "Build Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_GROQ_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "c1b2c3d4-0002-0002-0002-000000000002",
+      "name": "Groq AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.item.json.choices[0].message.content.trim();\nconst chatId = $('Build Request').item.json.chat_id;\n\nconst cleaned = raw.replace(/^```[a-z]*\\n?/i, '').replace(/```$/, '').trim();\n\nlet result;\ntry {\n  result = JSON.parse(cleaned);\n} catch(e) {\n  return [{ json: { text: '❌ Failed to parse AI response:\\n\\n' + cleaned, chat_id: chatId } }];\n}\n\nconst msg = `🔄 *Content Repurposed for 3 Platforms*\\n\\n` +\n  `💼 *LinkedIn*\\n${result.linkedin}\\n\\n` +\n  `━━━━━━━━━━━━━━━━━━━━\\n\\n` +\n  `🐦 *Twitter / X*\\n${result.twitter}\\n\\n` +\n  `━━━━━━━━━━━━━━━━━━━━\\n\\n` +\n  `✈️ *Telegram Channel*\\n${result.telegram}`;\n\nreturn [{ json: { text: msg, chat_id: chatId } }];"
+      },
+      "id": "c1b2c3d4-0003-0003-0003-000000000003",
+      "name": "Format Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "c1b2c3d4-0004-0004-0004-000000000004",
+      "name": "Telegram Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1250, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "mY2qSqWqypJFjct0",
+          "name": "Telegram Bot - Content Repurposer"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [{ "node": "Build Request", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Request": {
+      "main": [
+        [{ "node": "Groq AI", "type": "main", "index": 0 }]
+      ]
+    },
+    "Groq AI": {
+      "main": [
+        [{ "node": "Format Result", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [{ "node": "Telegram Reply", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

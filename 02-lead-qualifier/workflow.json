@@ -1,0 +1,117 @@
+{
+  "name": "Demo 2 - Lead Qualifier",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "id": "b1b2c3d4-0001-0001-0001-000000000001",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "E1JE2VUSVaA7m0gH",
+          "name": "Telegram Bot - Lead Qualifier"
+        }
+      },
+      "webhookId": "tg-lead-qualifier-demo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = $('Telegram Trigger').item.json.message.text;\nconst chatId = $('Telegram Trigger').item.json.message.chat.id;\n\nconst systemPrompt = 'You are an expert sales lead qualifier. Analyze the lead information provided and return a JSON object with exactly these fields: classification (one of HOT, WARM, or COLD), emoji (use fire emoji for HOT, yellow circle for WARM, snowflake for COLD), reason (1-2 sentences explaining the classification), next_action (specific recommended next step for the sales team), score (lead score from 1 to 10). Respond ONLY with valid JSON, no extra text.';\n\nconst payload = {\n  model: 'llama-3.3-70b-versatile',\n  messages: [\n    { role: 'system', content: systemPrompt },\n    { role: 'user', content: message }\n  ],\n  temperature: 0.3,\n  max_tokens: 300\n};\n\nreturn [{ json: { body: JSON.stringify(payload), chat_id: chatId } }];"
+      },
+      "id": "b1b2c3d4-0001-0002-0001-000000000005",
+      "name": "Build Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_GROQ_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-0002-0002-000000000002",
+      "name": "Groq AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.item.json.choices[0].message.content.trim();\nconst chatId = $('Build Request').item.json.chat_id;\n\n// Strip markdown code blocks if Groq wraps response in ```json ... ```\nconst cleaned = raw.replace(/^```[a-z]*\\n?/i, '').replace(/```$/, '').trim();\n\nlet result;\ntry {\n  result = JSON.parse(cleaned);\n} catch(e) {\n  result = { classification: 'UNKNOWN', emoji: '❓', reason: cleaned, next_action: 'Manual review needed', score: 0 };\n}\n\nconst msg = `${result.emoji} *Lead Classification: ${result.classification}*\\n\\n` +\n  `📊 *Score:* ${result.score}/10\\n\\n` +\n  `📝 *Analysis:* ${result.reason}\\n\\n` +\n  `✅ *Next Action:* ${result.next_action}`;\n\nreturn [{ json: { text: msg, chat_id: chatId } }];"
+      },
+      "id": "b1b2c3d4-0003-0003-0003-000000000003",
+      "name": "Format Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "b1b2c3d4-0004-0004-0004-000000000004",
+      "name": "Telegram Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1250, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "E1JE2VUSVaA7m0gH",
+          "name": "Telegram Bot - Lead Qualifier"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [{ "node": "Build Request", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Request": {
+      "main": [
+        [{ "node": "Groq AI", "type": "main", "index": 0 }]
+      ]
+    },
+    "Groq AI": {
+      "main": [
+        [{ "node": "Format Result", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Result": {
+      "main": [
+        [{ "node": "Telegram Reply", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
